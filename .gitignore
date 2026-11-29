@@ -1,0 +1,12 @@
+# Credentials & session secrets — never publish
+.env
+session.vault.json
+profile/
+
+# Run data (flight logs may contain the account email)
+flights/
+
+# Local tool state
+.mimosa/
+__pycache__/
+*.pyc
