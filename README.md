@@ -223,6 +223,48 @@ pip install -r requirements.txt
 python -m playwright install chromium
 ```
 
+## Setup VPS Ubuntu (mis. untuk cron 07:00 WIB)
+
+Repo ini sengaja **tidak** menyertakan `.env`, `session.vault.json`, dan
+`profile/` (berisi kredensial/token) — di VPS mereka dibuat dari nol.
+
+```bash
+# 1. clone + venv + playwright
+git clone https://github.com/aziz09iz/sweep-bird.git && cd sweep-bird
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m playwright install chromium
+
+# 2. dependency SISTEM Chromium — langkah yang paling sering terlewat.
+#    Tanpa ini launch gagal dengan:
+#    "error while loading shared libraries: libatk-1.0.so.0: cannot open
+#     shared object file"
+sudo .venv/bin/playwright install-deps chromium
+#    alternatif manual:
+#    sudo apt-get install -y libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+#      libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+#      libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 \
+#      libnss3 libnspr4 libdrm2 libxshmfence1 fonts-liberation
+
+# 3. kredensial (login otomatis di flight pertama, ~10 dtk)
+cp .env.example .env && nano .env    # isi SWEEP_EMAIL / SWEEP_PASSWORD
+
+# 4. zona waktu — cron 07:00 WIB harus jatuh di jam yang benar
+sudo timedatectl set-timezone Asia/Jakarta
+
+# 5. tes satu flight pendek (boarding pertama akan login via .env)
+python sweeppilot.py --target 50 --headless --max-rounds 2 --min-round 100
+
+# 6. cron misi harian 07:01 (target acak 200-450)
+crontab -e
+1 7 * * * cd /home/ubuntu/sweep-bird && .venv/bin/python sweeppilot.py --target $((200 + RANDOM % 250)) --headless --max-rounds 5 --min-round 100 >> flights/cron.log 2>&1
+```
+
+Catatan VPS: `profile/` + `session.vault.json` dibuat otomatis setelah login
+pertama; flight berikutnya boarding ±5 dtk. Pastikan RAM ≥ 1 GB (satu flight
+butuh ~600 MB untuk Chromium) dan jangan jalankan dua flight paralel
+(profile lock).
+
 ## Login akun (sekali saja)
 
 ```bash
