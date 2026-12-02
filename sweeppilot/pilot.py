@@ -845,39 +845,50 @@ class SweepPilot:
                     else:
                         stalled = 0
                     if self.cfg.auto_retry:
-                        time.sleep(self.cfg.inter_round_delay_s)
-                        # A fresh page load is the one start path that always
-                        # flies. In-place restarts lost flap delivery mid-round
-                        # on 2026-10-28 (deaths at 0) and again on 2026-11-06
-                        # after *healthy* rounds (two deaths at 13, y=353 —
-                        # the mission failed at the round cap). A reload costs
-                        # ~7s; a bug death costs a whole round. Every restart
-                        # is therefore a hard reload, unconditionally — the
-                        # min-round floor no longer gates the restart path,
-                        # it only reports bad rounds.
-                        log.info("hard reload before the next round "
-                                 "(in-place restarts are not trusted)")
-                        reloaded = False
-                        for attempt in range(3):
+                        # Recovery ladder (2026-12-02): a plain reload could
+                        # not remount the game for a full minute after the
+                        # server started answering internal_error mid-flight
+                        # (20261202-091656: round ended fine, then
+                        # "open_game: gave up after 33 attempts" — the
+                        # mission died with the target unreached). Recovery
+                        # now escalates reload → fresh goto, three cycles,
+                        # each with its own open_game budget.
+                        restarted = False
+                        for cycle in range(1, 4):
+                            if cycle > 1:
+                                log.warning("restart cycle %d: fresh "
+                                            "navigation (previous cycle "
+                                            "did not remount the game)",
+                                            cycle)
+                            else:
+                                log.info("hard reload before the next "
+                                         "round (in-place restarts are "
+                                         "not trusted)")
+                            nav_ok = False
                             try:
-                                page.reload(wait_until="domcontentloaded",
-                                            timeout=45000)
-                                reloaded = True
-                                break
+                                if cycle == 1:
+                                    page.reload(wait_until="domcontentloaded",
+                                                timeout=45000)
+                                else:
+                                    page.goto(self.cfg.game_url,
+                                              wait_until="domcontentloaded",
+                                              timeout=45000)
+                                nav_ok = True
                             except PlaywrightError as exc:
-                                log.warning("reload attempt %d failed: %s",
-                                            attempt + 1, exc)
-                                time.sleep(4)
-                        if not reloaded:
-                            log.error("cannot reload the page; stopping")
+                                log.warning("restart cycle %d: navigation "
+                                            "failed: %s", cycle, exc)
+                            if nav_ok:
+                                page.wait_for_timeout(2500)
+                                if landing.open_game(page, self.cfg):
+                                    self._arm_autopilot(page)
+                                    restarted = True
+                                    break
+                            time.sleep(4 * cycle)   # escalate backoff
+                        if not restarted:
+                            log.error("cannot restart after 3 recovery "
+                                      "cycles; stopping")
                             exit_code = 6
                             break
-                        page.wait_for_timeout(2500)
-                        if not landing.open_game(page, self.cfg):
-                            log.error("cannot restart; stopping")
-                            exit_code = 6
-                            break
-                        self._arm_autopilot(page)
                     else:
                         break
             finally:
